@@ -1,127 +1,61 @@
-[README.md](https://github.com/user-attachments/files/35574935/README.md)
-# Coin Tracker Bot
+# Finance Trend Bot — @Esportusdt_bot
 
-Telegram-бот на **aiogram 3** для отслеживания и анализа ключевых торговых монет.
-Данные — из бесплатного API **CoinGecko** (ключ не нужен), хранение — **SQLite**
-(aiosqlite), проверка алертов — фоновым циклом внутри процесса бота.
+Telegram-бот на aiogram 3.x: отслеживает 6 активов (Zcash, Tesla, Bitcoin,
+S&P 500, Gold, BP), строит каналы тренда (линейная регрессия ±2 сигмы по
+50 свечам 1h) и считает приток/отток средств за 24 часа. Данные — yfinance
+(Yahoo Finance), без API-ключей. Токен бота уже прописан в .env и config.py.
 
-## Возможности
+## Структура
 
-| Команда | Что делает | Пример |
-|---|---|---|
-| `/start`, `/help` | справка по командам | |
-| `/price` | карточка монеты: цена, изменение 24ч, объём, диапазон + кнопка графика | `/price BTC` |
-| `/top` | топ монет по капитализации (объём, капитализация) | `/top 15` |
-| `/alert_add` (псевдоним `/watch`) | алерт на пробой уровня, проверяется фоном | `/alert_add BTC below 60000` |
-| `/alerts` | активные алерты | |
-| `/alert_del` | удалить алерт по номеру | `/alert_del 12` |
-| `/check` | проверить алерты, не дожидаясь цикла | |
-| `/pf_add` | добавить/обновить позицию (цена покупки опциональна) | `/pf_add BTC 0.5 62000` |
-| `/pf` | сводка портфеля: стоимость и PnL | |
-| `/pf_del` | удалить позицию | `/pf_del BTC` |
-| `/ta` | теханализ: RSI(14), SMA(20)/EMA(20), SMA(50), волатильность, вердикт | `/ta BTC 30` |
-| `/chart` | PNG-график цены с линией SMA(20) | `/chart BTC 7` |
+    finance-trend-bot/
+    ├── requirements.txt   # зависимости
+    ├── .env               # токен + настройки (заполнен)
+    ├── .env.example       # шаблон
+    ├── config.py          # чтение переменных окружения
+    ├── assets.py          # список активов и алиасов
+    ├── handlers.py        # /start, /trend, /all_trends
+    ├── background.py      # цикл автопостинга в канал
+    ├── main.py            # точка входа
+    └── services/
+        ├── market_data.py       # yfinance, регрессия, приток/отток
+        └── chart_generator.py  # mplfinance, PNG в BytesIO
 
-Монету можно задавать тикером (`BTC`), именем (`bitcoin`) или id CoinGecko
-(`the-open-network`).
+## Запуск (локально)
 
-## Структура проекта
+    python -m venv venv
+    source venv/bin/activate        # Windows: venv\Scripts\activate
+    pip install -r requirements.txt
+    python main.py
 
-```
-coin-tracker-bot/
-├── bot.py                  # точка входа: диспетчер, DI, polling
-├── requirements.txt
-├── .env.example            # шаблон конфигурации
-└── app/
-    ├── config.py           # конфиг из .env
-    ├── db/
-    │   ├── database.py     # aiosqlite: соединение и схема
-    │   └── repo.py         # функции над users / alerts / portfolio
-    ├── handlers/
-    │   ├── common.py       # /start, /help
-    │   ├── market.py       # /price, /top
-    │   ├── alerts.py       # /alert_add, /alerts, /alert_del, /check
-    │   ├── portfolio.py    # /pf_add, /pf, /pf_del
-    │   ├── ta.py           # /ta
-    │   └── charts.py       # /chart + callback кнопки
-    ├── services/
-    │   ├── coingecko.py    # клиент API: TTL-кэш, 429, resolve тикеров
-    │   ├── analytics.py    # RSI, SMA, EMA, волатильность (чистый Python)
-    │   ├── charts.py       # PNG через matplotlib (Agg)
-    │   └── watcher.py      # фоновый цикл проверки алертов
-    └── utils/
-        └── format.py       # форматирование цен и чисел
-```
+Бот работает через long polling (webhook снимается автоматически).
+Первый ответ /trend может занять 10-30 секунд — yfinance скачивает историю.
 
-## Установка и запуск
+## Автопостинг в канал
 
-1. Python 3.10+.
-2. Распакуйте проект и перейдите в папку:
-   ```bash
-   cd coin-tracker-bot
-   ```
-3. Виртуальное окружение и зависимости:
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate        # Windows: .venv\Scripts\activate
-   pip install -r requirements.txt
-   ```
-4. Создайте бота у [@BotFather](https://t.me/BotFather): команда `/newbot`,
-   получите токен вида `1234567890:AA...`.
-5. Конфигурация:
-   ```bash
-   cp .env.example .env
-   ```
-   Откройте `.env` и вставьте токен в `BOT_TOKEN`.
-6. Запуск:
-   ```bash
-   python bot.py
-   ```
+1. Создайте канал, добавьте бота администратором.
+2. Узнайте ID канала: перешлите любое сообщение канала боту @userinfobot
+   (или @getidsbot) — получите числовой ID вида -100xxxxxxxxxx;
+   для публичного канала достаточно @username.
+3. Впишите в .env: CHANNEL_ID=-100xxxxxxxxxx (или @username).
+4. Период публикаций: POST_INTERVAL_HOURS=6 (меняйте по вкусу).
+5. Перезапустите бота — каждые N часов он пришлёт в канал 6 отчётов.
 
-База `data/bot.db` создаётся автоматически при первом запуске.
+## Деплой на Bot-Hosting.net
 
-## Конфигурация (.env)
+1. Create Deployment → Python (blank).
+2. Files → загрузить zip проекта → Extract (файлы в корень).
+3. Startup → Entry File = main.py → Start (requirements.txt установится сам).
+4. CHANNEL_ID при желании задать в переменных окружения панели.
 
-| Переменная | По умолчанию | Описание |
-|---|---|---|
-| `BOT_TOKEN` | — | токен от @BotFather (обязательно) |
-| `DB_PATH` | `data/bot.db` | путь к SQLite |
-| `COINGECKO_API_URL` | `https://api.coingecko.com/api/v3` | базовый URL API |
-| `COINGECKO_API_KEY` | — | необязательный demo-ключ CoinGecko |
-| `CHECK_INTERVAL_SEC` | `60` | интервал фоновой проверки алертов |
-| `TOP_SIZE` | `10` | размер топа по умолчанию для /top |
+## Команды бота
 
-## Как это устроено
+    /start            — список активов
+    /trend btc        — график канала + цена, % за 24ч, приток/отток
+    /trend zec        — так же для Zcash (ключи: zec, tesla, btc, sp500, gold, bp)
+    /all_trends       — отчёты по всем 6 активам подряд
 
-- **DI через workflow_data.** Объекты `db`, `market`, `watcher`, `cfg`
-  кладутся в `dp[...]` в `bot.py` и попадают в хендлеры по имени аргумента —
-  ничего глобального тащить не нужно.
-- **Кэш запросов CoinGecko.** Цены кэшируются на 45 с, топ — на 2 мин,
-  графики — на 3 мин, поиск — на час. Ответ 429 обрабатывается ожиданием
-  `Retry-After` и одной повторной попыткой.
-- **Алерты.** Цикл `AlertWatcher` раз в `CHECK_INTERVAL_SEC` берёт активные
-  алерты, одним запросом `/simple/price` получает цены по всем монетам,
-  рассылает уведомления и деактивирует сработавшие. Бот может писать только
-  тем, кто нажимал /start.
-- **Портфель.** Хранится в SQLite, цена покупки опциональна: с ней считается
-  PnL в долларах и процентах.
-- **Теханализ.** Индикаторы считаются без pandas — чистые функции в
-  `app/services/analytics.py`, их удобно покрывать тестами.
+## Безопасность
 
-## Ограничения бесплатного CoinGecko
-
-Публичный API ограничен примерно 10–30 запросами в минуту. Кэш в клиенте
-спроектирован под это, но если у вас много пользователей:
-
-- увеличьте `CHECK_INTERVAL_SEC`;
-- заведите бесплатный demo-ключ на coingecko.com и укажите его в
-  `COINGECKO_API_KEY`;
-- или переключите `coingecko.py` на Binance API (цены и свечи без лимитов).
-
-## Идеи для развития
-
-- WebSocket-поток Binance для алертов в реальном времени вместо опроса;
-- утренний дайджест: ежедневная сводка по портфелю в заданное время;
-- перенос БД на PostgreSQL (asyncpg) при нескольких инстансах;
-- FSM-сценарии (aiogram Dialog/FSM) вместо команд с аргументами;
-- подписки на «топ gainers/losers» за 24ч.
+- Токен лежит в .env и config.py открытым текстом (по просьбе владельца):
+  репозиторий держите приватным, .env уже в .gitignore.
+- Засветился токен — отзовите у @BotFather (Revoke) и обновите .env.
